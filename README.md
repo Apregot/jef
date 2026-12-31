@@ -22,4 +22,4 @@
 
 JEF на стадии проектирования. Сборки пока нет.
 
-[Дорожная карта](ROADMAP.md) · [Продукт и архитектура JEF](docs/design.md) · [Как работать над JEF](AGENTS.md)
+[Дорожная карта](https://apregot.github.io/jef/) · [Как вести карту](ROADMAP.md) · [Продукт и архитектура JEF](docs/design.md) · [Как работать над JEF](AGENTS.md) · [MIT](LICENSE)

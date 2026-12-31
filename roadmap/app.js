@@ -1,10 +1,15 @@
 const $=id=>document.getElementById(id)
 const base=JSON.parse($('data').textContent)
+const github='https://github.com/Apregot/jef/'
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))
 const icon=id=>`<svg class="icon" aria-hidden="true"><use href="#${id}"/></svg>`
 const btn=(key,label,klass='',id='',attrs='')=>`<button type="button" class="${klass}" data-do="${key}" data-id="${id}" ${attrs}>${label}</button>`
-const label={ready:'Доступно',wait:'Ждёт',doing:'В работе',review:'На проверке',recheck:'Перепроверить',done:'Принято',pause:'Пауза'}
-const icons={ready:'open',wait:'lock',doing:'doing',review:'review',recheck:'review',done:'check',pause:'pause'}
+const label={ready:'Доступно',wait:'Ждёт',doing:'В работе',review:'На проверке',recheck:'Перепроверить',done:'Принято',pause:'Пауза',skipped:'Не выполнено'}
+const icons={ready:'open',wait:'lock',doing:'doing',review:'review',recheck:'review',done:'check',pause:'pause',skipped:'close'}
+if(base.github){
+  label.example='Пример'
+  icons.example='branch'
+}
 const badge=(status,text=label[status])=>`<span class="pill ${status}">${icon(icons[status])}${text}</span>`
 const section=s=>`<h3 class="section">${s}</h3>`
 const plural=(n,a='задача',b='задачи',c='задач')=>n+' '+(n%100>=11&&n%100<=14?c:n%10===1?a:n%10>=2&&n%10<=4?b:c)
@@ -21,7 +26,13 @@ let current
 const approved=id=>current.approved(id)
 const missing=id=>current.missing(id)
 const canAccept=id=>current.canAccept(id)
-const getStatus=t=>t.recheck?'recheck':t.pause?'pause':t.status!=='planned'?t.status:missing(t.id).length?'wait':'ready'
+function getStatus(t){
+  if(plan.github && !t.number && lane(t.lane)?.example)return 'example'
+  if(t.recheck)return 'recheck'
+  if(t.pause)return 'pause'
+  if(t.status!=='planned')return t.status
+  return missing(t.id).length?'wait':'ready'
+}
 const doneCount=tasks=>tasks.filter(t=>t.status==='done').length
 const recheckCount=tasks=>tasks.filter(t=>t.recheck).length
 const gateState=id=>approved(id)?'done':canAccept(id)?'review':stages.find(m=>!approved(m.id))?.id===id?'ready':'wait'
@@ -31,8 +42,8 @@ function init(which) {
   $('mode').value=mode
   if(!plans.has(mode)){
     const p=structuredClone(base)
-    p.approved=[]
-    for(const t of p.tasks)t.status='planned'
+    if(mode!=='plan')delete p.github
+    applySnapshot(p)
     if(mode==='play'){
       for(const t of p.tasks){
         if(['E01','E02','E03','E04','E05','E10'].includes(t.id))t.status='done'
@@ -42,8 +53,10 @@ function init(which) {
       }
     }
     if(mode==='finish')p.tasks.filter(t=>t.lane==='M1').forEach(t=>t.status='done')
-    const initial=progress(p)
-    for(const t of p.tasks)if(t.status!=='planned'&&initial.missing(t.id).length)throw Error('Проверьте статус '+t.id)
+    if(!p.github){
+      const initial=progress(p)
+      for(const t of p.tasks)if(t.status!=='planned'&&initial.missing(t.id).length)throw Error('Проверьте статус '+t.id)
+    }
     plans.set(mode,p)
   }
   plan=plans.get(mode)
@@ -64,7 +77,8 @@ function dep(id){
 function renderHeader(){
   const main=plan.tasks.filter(t=>stage(t.lane))
   const checks=recheckCount(main)
-  $('summary').innerHTML=`<b>${doneCount(main)} из ${main.length}</b> выполнено${checks?' · перепроверить '+checks:''} &nbsp;·&nbsp; ${mode==='plan'?'План от '+base.date:'Условные данные'}`
+  const source=plan.github?'GitHub · '+new Date(plan.github.capturedAt).toLocaleString('ru-RU',{dateStyle:'short',timeStyle:'short'}):mode==='plan'?'План от '+base.date:'Условные данные'
+  $('summary').innerHTML=`<b>${doneCount(main)} из ${main.length}</b> выполнено${checks?' · перепроверить '+checks:''} &nbsp;·&nbsp; ${esc(source)}`
   $('demo').hidden=mode==='plan'
   $('demo').innerHTML=`<span><b>Демонстрация.</b> ${mode==='finish'&&canAccept('M1')?'Все задачи редактора приняты. Проверьте веху, чтобы открыть следующую.':'Меняйте статусы в карточках. Пример сбросится при перезагрузке.'} В GitHub ничего не записывается.</span>${btn('reset','Сбросить пример')}`
   $('stages').innerHTML=stages.map((m,i)=>{
@@ -77,7 +91,7 @@ function renderHeader(){
   const m=lane(area)
   const intro=area==='all'?'Вся карта. В счётчик версии входят только задачи четырёх основных вех.':m.goal
   const prefix=stage(area)&&gateState(area)==='wait'?`<strong>Старт после приёмки вехи ${Number(area[1])-1}.</strong> `:''
-  const cta=stage(area)?btn('gate',(canAccept(area)?'Проверить и принять веху':'Приёмка вехи')+icon('right'),canAccept(area)?'primary':'',area):area==='all'||mode==='plan'?'':btn('add',icon('plus')+'Задача','',area)
+  const cta=stage(area)?btn('gate',(canAccept(area)&&mode!=='plan'?'Проверить и принять веху':'Приёмка вехи')+icon('right'),canAccept(area)?'primary':'',area):area==='all'||mode==='plan'?'':btn('add',icon('plus')+'Задача','',area)
   $('goal').innerHTML=`<span>${prefix}${esc(intro)}</span>${cta}`
 }
 function renderList(){
@@ -95,7 +109,15 @@ function renderList(){
 }
 function actions(t){
   let s=''
-  if(mode==='plan')return ''
+  if(mode==='plan'){
+    if(!t.number)return ''
+    const link=`<a class="issueLink" href="${github}issues/${t.number}" target="_blank" rel="noopener noreferrer">Открыть Issue #${t.number} ${icon('go')}</a>`
+    let note=''
+    if(t.recheck)note='Результат сохранён. Повторите проверку по критериям задачи.'
+    else if(t.status==='skipped')note='Задача закрыта без выполнения. Зависимость сохраняется.'
+    else if(t.pause)note='Причина паузы указана в задаче на GitHub.'
+    return link+(note?`<p class="tip warn">${note}</p>`:'')
+  }
   if(t.recheck){
     const why=`<p class="tip warn">Результат сохранён. После исправления ${esc(t.recheck)} повторите проверку по критериям задачи.</p>`
     if(missing(t.id).length)return why
@@ -199,8 +221,15 @@ function showGate(id) {
   const ready=canAccept(id)
   const last=id==='M4'
   const checks=recheckCount(list(id))
-  const note=approved(id)?'Веха принята в примере.':ready?'Все задачи приняты. В этом примере вы в роли владельца продукта.':checks?`Осталось принять или перепроверить ${plural(pending.length)}. Сохранённые результаты отмечены «Перепроверить».`:`До проверки осталось ${plural(pending.length)}. Нажмите на задачу, чтобы увидеть условия старта.`
-  popup('Приёмка вехи '+id.slice(1)+' · '+m.name,`<p><b>${note}</b></p>
+  const number=plan.github?.milestones[id]
+  const link=number?`<p><a href="${github}milestone/${number}" target="_blank" rel="noopener noreferrer">Открыть веху на GitHub ${icon('go')}</a></p>`:''
+  const note=approved(id)
+    ? (mode==='plan'?'Владелец продукта принял веху.':'Веха принята в примере.')
+    :ready
+      ? (mode==='plan'?'Все задачи приняты. Осталась приёмка сборки владельцем продукта.':'Все задачи приняты. В этом примере вы в роли владельца продукта.')
+      :checks?`Осталось принять или перепроверить ${plural(pending.length)}. Сохранённые результаты отмечены «Перепроверить».`
+      :`До проверки осталось ${plural(pending.length)}. Нажмите на задачу, чтобы увидеть условия старта.`
+  popup('Приёмка вехи '+id.slice(1)+' · '+m.name,`<p><b>${note}</b></p>${link}
   ${section('Сценарий')}<p>${m.test}</p>${section('Общие условия')}<p>${base.gate}</p>
   <p>Задачи можно принимать самостоятельно. Веху принимает только владелец продукта. ${last?'Выпуск 1.0 остаётся отдельным решением.':'После приёмки откроется веха '+(Number(id.slice(1))+1)+'.'} <a href="${base.source}#L${m.line}" target="_blank" rel="noopener noreferrer">Основание ${icon('go')}</a></p>
   ${mode!=='plan'&&ready?`<div class="actions">${btn('approve','Принять веху в примере','primary',id)}${btn('fail','Нашли ошибку','quiet',id)}</div>`:''}
@@ -238,7 +267,8 @@ function explain(){
   ${section('Доска')}<p>По умолчанию открывается доска. Стрелка идёт от условия к зависимой задаче. Выберите карточку, чтобы подсветить её входящие и исходящие связи. «Только связи» оставляет выбранную задачу и её соседей. «Карточка» открывает постановку и действия. Чтобы приблизить карточку, наведите на неё указатель и разведите пальцы на тачпаде. Сведите пальцы, чтобы отдалить. Для перемещения проведите двумя пальцами или перетащите фон мышью.</p>
   ${section('Движение на доске')}<p>По краю начатой задачи движется блик. Синий означает работу, фиолетовый — проверку, медленный янтарный — паузу. Принятые и будущие задачи неподвижны. Движение отключается кнопкой «Анимация» или системной настройкой уменьшения движения.</p>
   ${section('Статусы работы')}<p>Запланировано → В работе → На проверке → Принято. Проверяющий может вернуть работу. Пауза с причиной сохраняет этап. Слияние кода само по себе задачу не закрывает.</p>
-  ${section('Что доступно')}<p>В плане каждая задача помечена «Доступно» или «Ждёт» по своим зависимостям. Нажмите «Показать весь путь», чтобы увидеть предыдущие шаги. «Доступно сейчас» собирает все свободные задачи, включая побочные. При старте уточняем постановку, исполнителя и запуск.</p>
+  ${plan.github?section('Данные GitHub')+'<p>Под заголовком указано время получения статусов. Для последнего состояния откройте Issue в карточке. После новой сборки обновите страницу. Учебные примеры не входят в «Доступно сейчас».</p>':''}
+  ${section('Что доступно')}<p>В плане задачи с открытыми зависимостями ждут. Нажмите «Показать весь путь», чтобы увидеть предыдущие шаги. «Доступно сейчас» собирает задачи, для которых выполнены все условия старта.</p>
   ${section('Как открыть следующую веху')}<p>Задачи можно принимать самостоятельно. После приёмки всех задач веху на одной сборке принимает владелец продукта. Дополнительные дорожки могут ждать задачу или приёмку вехи и не задерживают 1.0.</p>
   ${section('Если нашли ошибку')}<p>В работу возвращается задача с ошибкой. Выполненные зависимые задачи остаются в счётчике с отметкой «Перепроверить». Исправьте причину и повторите проверки в порядке зависимостей. Затем владелец снова проверит веху.</p>
   ${section('Как попробовать')}<p>Выберите «Пример · В работе» и примите E06, чтобы открыть E07. В «Пример · Приёмка» можно завершить веху или вернуть работу с ошибкой. Плюс добавляет пробную дорожку. У каждого примера своё состояние до перезагрузки. План всегда остаётся исходным.</p>
@@ -322,6 +352,7 @@ function run(action,id){
 }
 function boot(){
   $('source').href=base.source
+  if(base.github)$('mode').querySelector('[value=plan]').textContent='GitHub Issues'
   init('plan')
   bindBoard()
   const link=readLocation()

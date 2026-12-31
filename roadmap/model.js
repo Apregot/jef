@@ -85,4 +85,13 @@ function progress(plan) {
   return {nodes, approved, missing, canAccept, affected, returnForFix, confirmAgain}
 }
 
-if (typeof module !== 'undefined') module.exports = {graph, progress}
+function applySnapshot(plan) {
+  plan.approved = [...(plan.github?.approved ?? [])]
+  for (const task of plan.tasks) {
+    task.status = 'planned'
+    const linked = plan.github?.issues[task.id]
+    if (linked) Object.assign(task, linked)
+  }
+}
+
+if (typeof module !== 'undefined') module.exports = {graph, progress, applySnapshot}

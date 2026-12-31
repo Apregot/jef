@@ -6,9 +6,14 @@ const { Script } = require('node:vm')
 const { graph } = require('./model.js')
 
 const read = file => fs.readFileSync(path.join(__dirname, file), 'utf8').trim()
-const data = read('plan.json')
-const plan = JSON.parse(data)
+const plan = JSON.parse(read('plan.json'))
 const nodes = graph(plan)
+const [out, option, ...extra] = process.argv.slice(2)
+if (!out || out.startsWith('--') || (option && option !== '--github') || extra.length) {
+  throw Error('node roadmap/build.cjs <новая папка> [--github]')
+}
+if (option === '--github') plan.github = require('./github.cjs').loadGithub(plan)
+const data = JSON.stringify(plan, null, 2)
 
 function markdown() {
   const guide = read('../ROADMAP.md')
@@ -16,6 +21,7 @@ function markdown() {
   if (start < 0) throw Error('В ROADMAP.md отсутствуют правила ведения карты')
   const rules = guide.slice(start)
     .replace('docs/design.md#приёмка', plan.source + '#приёмка')
+    .replaceAll('(roadmap/github.json)', '(https://github.com/Apregot/jef/blob/main/roadmap/github.json)')
   const lines = [
     '# Дорожная карта JEF к версии 1.0',
     '',
@@ -23,7 +29,9 @@ function markdown() {
     '',
     'В режиме «Пример · Приёмка» нажмите «Проверить и принять веху», затем «Нашли ошибку». Выберите E06 и верните её в работу. Посмотрите, что изменилось у E07. Через фильтр «Перепроверить» видны все затронутые результаты.',
     '',
-    'Исходный план хранится в [ROADMAP.json](ROADMAP.json). [Пример работы](index.html#demo/E04) и приёмка используют условные данные. Перезагрузка сбрасывает изменения. Записи в GitHub нет.',
+    plan.github ? 'Статусы получены из GitHub ' + plan.github.capturedAt + '.' : 'В этой сборке исходный план без статусов GitHub.',
+    '',
+    'Данные карты хранятся в [ROADMAP.json](ROADMAP.json). Оба режима примера используют условные данные. Перезагрузка сбрасывает изменения. Записи в GitHub нет.',
     '',
     rules, '',
     '## Задачи', ''
@@ -42,7 +50,9 @@ function markdown() {
     }
     lines.push('| Код | Задача | Зависит от | Результат | Границы | Как принять |', '|---|---|---|---|---|---|')
     for (const t of tasks(lane.id)) {
-      const row = [t.id, t.title, t.needs.join(', ') || '—', t.result, t.scope, t.check]
+      const number = plan.github?.issues[t.id]?.number
+      const code = number ? `[${t.id}](https://github.com/Apregot/jef/issues/${number})` : t.id
+      const row = [code, t.title, t.needs.join(', ') || '—', t.result, t.scope, t.check]
       lines.push('| ' + row.map(s => s.replaceAll('|', '\\|').replaceAll('\n', ' ')).join(' | ') + ' |')
     }
   }
@@ -62,8 +72,6 @@ function page() {
   return read('layout.html').replace(/\/\*(STYLE|PLAN|MODEL|SCRIPT)\*\//g, (_, key) => fragments[key])
 }
 
-const out = process.argv[2]
-if (!out) throw Error('Укажите новую папку для карты')
 const files = {'index.html': page(), 'ROADMAP.md': markdown(), 'ROADMAP.json': data}
 fs.mkdirSync(out)
 for (const [name, content] of Object.entries(files)) {

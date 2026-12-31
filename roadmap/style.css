@@ -64,6 +64,9 @@ select{font-weight:550;min-height:40px;padding-right:25px}select:hover{border-co
 .ready,.done{color:var(--green)}.review{color:var(--violet)}
 .recheck{color:#93400b}
 .pill.recheck{background:#ffefd6;color:#883a08}
+.pill.skipped{color:#8e2638;background:#ffebed}
+.pill.example{color:#53627e;background:#edf1f8}
+.issueLink{padding:7px 10px;background:var(--sky);font-size:14px;border-radius:8px}
 .stage .top{flex-wrap:wrap}
 .dep{overflow-wrap:anywhere}
 #affected{color:#813900;margin:15px 0}
